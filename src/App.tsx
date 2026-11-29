@@ -38,6 +38,9 @@ import {
   CircleHelp,
   Repeat2,
   RefreshCw,
+  Inbox,
+  Undo2,
+  HardDrive,
 } from "lucide-react";
 import type {
   AppState,
@@ -94,6 +97,16 @@ const nav = [
   { id: "review", label: "周度复盘", icon: ChartNoAxesCombined },
   { id: "files", label: "文件速达", icon: FolderOpen },
 ] as const;
+const taskFilters = [
+  ["all", "全部"],
+  ["today", "今天"],
+  ["backlog", "待安排"],
+  ["high", "高优先级"],
+  ["unscheduled", "未排期"],
+  ["done", "已完成"],
+] as const;
+type TaskFilter = (typeof taskFilters)[number][0];
+type AgendaMove = { before: Task; after: Task };
 const priorityNames = { high: "高优先级", medium: "中优先级", low: "低优先级" };
 const dayNames = ["一", "二", "三", "四", "五", "六", "日"];
 const unavailableUpdate: UpdateState = {
@@ -135,8 +148,8 @@ export default function App() {
   const [updateError, setUpdateError] = useState("");
   const [updatePending, setUpdatePending] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [toast, setToast] = useState("");
+  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [toast, setToast] = useState<{ message: string; move?: AgendaMove } | null>(null);
   const [noteText, setNoteText] = useState("");
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [noteColor, setNoteColor] = useState<Note["color"]>("yellow");
@@ -166,12 +179,24 @@ export default function App() {
   const importing = useRef(false);
   const preparingUpdate = useRef(false);
   const dialogTrigger = useRef<HTMLElement | null>(null);
+  const focusTools = useRef<HTMLDetailsElement>(null);
   const [importBusy, setImportBusy] = useState(false);
   const focusHandled = useRef(false);
   const focusPlanned = useRef(25);
-  const tell = (message: string) => {
-    setToast(message);
+  const tell = (message: string, move?: AgendaMove) => {
+    setToast({ message, move });
   };
+  const rememberDialogTrigger = useCallback(() => {
+    const active = document.activeElement;
+    dialogTrigger.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, []);
+  const restoreDialogFocus = useCallback(() => {
+    const trigger = dialogTrigger.current;
+    dialogTrigger.current = null;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus();
+    });
+  }, []);
   const run = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -236,9 +261,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(""), 4500);
+    const t = setTimeout(() => setToast(null), toast.move ? 10000 : 4500);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
   useEffect(() => {
     if (!focusEnd || importing.current || preparingUpdate.current) return;
     const n = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000));
@@ -310,14 +338,16 @@ export default function App() {
         }
         return;
       }
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && dialog) {
         if (preparingUpdate.current) return;
+        e.preventDefault();
         setTaskModal(null);
         setTaskDateOverride(null);
         setSettingsOpen(false);
         setSearchOpen(false);
         setUpdateOpen(false);
-        requestAnimationFrame(() => dialogTrigger.current?.focus());
+        restoreDialogFocus();
+        return;
       }
       if (
         !ready ||
@@ -328,28 +358,53 @@ export default function App() {
         return;
       if (e.key.toLowerCase() === "n") {
         e.preventDefault();
+        rememberDialogTrigger();
         setTaskDateOverride(null);
         setTaskModal("new");
       }
       if (e.key.toLowerCase() === "k") {
         e.preventDefault();
-        dialogTrigger.current =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
+        rememberDialogTrigger();
         setSearchOpen(true);
       }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [ready]);
+  }, [ready, rememberDialogTrigger, restoreDialogFocus]);
   const change = (fn: (s: AppState) => AppState) => setState(fn);
 
   function closeAuxiliaryDialog() {
     if (preparingUpdate.current) return;
     setSearchOpen(false);
     setUpdateOpen(false);
-    requestAnimationFrame(() => dialogTrigger.current?.focus());
+    restoreDialogFocus();
+  }
+
+  function closeTaskDialog() {
+    setTaskModal(null);
+    setTaskDateOverride(null);
+    restoreDialogFocus();
+  }
+
+  function openSettings() {
+    rememberDialogTrigger();
+    setSettingsOpen(true);
+  }
+
+  function openTasks(filter: TaskFilter) {
+    setQuery("");
+    setFilter(filter);
+    setView("tasks");
+  }
+
+  function revealFocusTimer() {
+    setView("today");
+    requestAnimationFrame(() => {
+      const tools = focusTools.current;
+      if (!tools) return;
+      tools.open = true;
+      tools.querySelector("summary")?.focus();
+    });
   }
 
   async function runUpdateAction(action: () => Promise<UpdateState>) {
@@ -491,9 +546,14 @@ export default function App() {
     [state, visibleWeek],
   );
   const createTask = useCallback((date?: string) => {
+    rememberDialogTrigger();
     setTaskDateOverride(date ?? null);
     setTaskModal("new");
-  }, []);
+  }, [rememberDialogTrigger]);
+  const editTask = useCallback((task: Task) => {
+    rememberDialogTrigger();
+    setTaskModal(task);
+  }, [rememberDialogTrigger]);
   function addQuickTask(title: string, date: string, time = "", reminder = false) {
     const name = title.trim();
     if (!name || name.length > 300) throw new Error("待办名称需为 1 至 300 字。");
@@ -552,13 +612,27 @@ export default function App() {
     [state.tasks, tomorrow, view],
   );
   const planningBacklog = useMemo(
-    () => view === "agenda" ? agendaBacklog(state.tasks, today) : [],
-    [state.tasks, today, view],
+    () => view === "today" || view === "agenda" || (view === "tasks" && filter === "backlog")
+      ? agendaBacklog(state.tasks, today) : [],
+    [state.tasks, today, view, filter],
   );
-  const doneToday = activeToday.filter((t) => t.done).length;
+  const pendingToday = activeToday.filter((task) => !task.done).length;
+  const visibleTasks = useMemo(() => {
+    if (view !== "tasks") return [];
+    const term = query.trim().toLocaleLowerCase();
+    const candidates = filter === "backlog" ? planningBacklog : filter === "today" ? activeToday : taskCollection(state, today);
+    const matches = candidates.filter((task) =>
+      (filter !== "high" || task.priority === "high") &&
+      (filter !== "unscheduled" || !task.date) &&
+      (filter !== "done" || task.done) &&
+      (!term || task.title.toLocaleLowerCase().includes(term) || task.steps.some((step) => step.title.toLocaleLowerCase().includes(term))),
+    );
+    return filter === "backlog" ? matches : matches.sort((a, b) => Number(a.done) - Number(b.done) || a.date.localeCompare(b.date));
+  }, [view, query, filter, planningBacklog, activeToday, state, today]);
   const focusToday = state.focusSessions
     .filter((s) => s.date === today)
     .reduce((n, s) => n + s.minutes, 0);
+  const focusClock = `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
   const dayInfo = useMemo(
     () => getDayInfo(today, state.settings),
     [today, state.settings],
@@ -651,14 +725,16 @@ export default function App() {
         key={t.id}
         task={t}
         onToggle={() => toggle(t)}
-        onEdit={() => setTaskModal(t)}
+        onEdit={() => editTask(t)}
         onDelete={() => remove(t)}
         moveLabel={moveLabel}
         onMove={moveTo && moveLabel ? () => {
           try {
             const tasks = rescheduleTask(state.tasks, t.id, moveTo);
+            const moved = tasks.find((task) => task.id === t.id);
+            if (!moved || moved === t) return;
             change((current) => ({ ...current, tasks }));
-            tell(`已${moveLabel}`);
+            tell(`已${moveLabel}`, { before: t, after: moved });
           } catch (error) {
             tell(error instanceof Error ? error.message : String(error));
           }
@@ -669,19 +745,17 @@ export default function App() {
       />
     );
   }
-  const taskEmpty = (
-    <div className="empty-state">
-      <div className="empty-symbol">
-        <CheckCheck size={30} />
-      </div>
-      <h3>留一点空间，给今天</h3>
-      <p>从一件小事开始，把计划慢慢变成完成。</p>
-      <button className="text-button" onClick={() => setTaskModal("new")}>
-        <Plus size={15} />
-        添加第一件待办
-      </button>
-    </div>
-  );
+  function undoAgendaMove({ before, after }: AgendaMove) {
+    if (!state.tasks.includes(after)) {
+      tell("这件待办已有变更，可打开待办重新改期。");
+      return;
+    }
+    change((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) => task === after ? before : task),
+    }));
+    tell("已撤销改期");
+  }
   function monthCalendar() {
     return (
       <section className="card calendar-card" data-testid="calendar-view">
@@ -780,7 +854,7 @@ export default function App() {
           data-testid="note-input"
           aria-label="便笺正文"
           className="note-editor"
-          placeholder="突然想到的、还没理清的，都先放在这里……"
+          placeholder="写下便笺…"
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
           maxLength={20000}
@@ -884,23 +958,21 @@ export default function App() {
             <span>WORKBENCH</span>
           </div>
         </div>
-        <div className="workspace-label">工作空间</div>
-        <nav>
+        <nav aria-label="工作空间">
           {nav.map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
               aria-current={view === item.id ? "page" : undefined}
+              aria-label={item.label}
+              title={item.label}
               onClick={() => setView(item.id)}
             >
               <item.icon size={19} strokeWidth={1.7} />
               {item.label}
-              {item.id === "tasks" &&
-                activeToday.filter((t) => !t.done).length > 0 && (
-                  <span className="nav-count">
-                    {activeToday.filter((t) => !t.done).length}
-                  </span>
-                )}
+              {item.id === "tasks" && pendingToday > 0 && (
+                <span className="nav-count" title={`今天有 ${pendingToday} 件待完成`}>{pendingToday}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -957,7 +1029,7 @@ export default function App() {
           <button
             className="settings-button"
             title="偏好设置"
-            onClick={() => setSettingsOpen(true)}
+            onClick={openSettings}
           >
             <Settings2 size={17} />
             偏好设置<span>v{appVersion}</span>
@@ -967,7 +1039,7 @@ export default function App() {
       <main className={`main ${view === "today" ? "workbench-home" : ""}`}>
         <header className="titlebar">
           <div className="breadcrumb">
-            花笺<span>/</span>
+            花笺<ChevronRight size={12} aria-hidden="true" />
             {nav.find((n) => n.id === view)?.label}
           </div>
           <button
@@ -984,6 +1056,18 @@ export default function App() {
             <kbd>Ctrl K</kbd>
           </button>
           <div className="titlebar-right">
+            {focusEnd && (
+              <button
+                type="button"
+                className="focus-indicator"
+                aria-label="打开正在运行的计时器"
+                title={focusMode === "focus" ? "正在专注" : "正在休息"}
+                onClick={revealFocusTimer}
+              >
+                <Coffee size={14} aria-hidden="true" />
+                {focusClock}
+              </button>
+            )}
             <button
               className={`update-trigger icon-button ${updateInfo.status === "ready" ? "update-ready" : ""}`}
               type="button"
@@ -1034,13 +1118,8 @@ export default function App() {
           </div>
         </header>
         <div className="page-content">
-          <div className="page-heading">
+          <div className={`page-heading${view === "today" ? " page-heading-today" : ""}`}>
             <div className="page-heading-copy">
-              {view === "today" && (
-                <span className="today-emblem" aria-hidden="true">
-                  <Flower2 size={25} strokeWidth={1.6} />
-                </span>
-              )}
               <div>
                 <h1>
                   {view === "today"
@@ -1064,10 +1143,24 @@ export default function App() {
                 )}
               </div>
             </div>
-            <button className="primary-button" onClick={() => createTask()}>
-              <Plus size={17} />
-              新建待办
-            </button>
+            <div className="page-actions">
+              {view === "today" && (
+                <div className="today-shortcuts" aria-label="今天的计划">
+                  <button type="button" onClick={() => setView("agenda")}>
+                    <CalendarRange size={17} aria-hidden="true" />
+                    <span><strong>{pendingToday}</strong> 今日待完成</span>
+                  </button>
+                  <button type="button" onClick={() => openTasks("backlog")}>
+                    <Inbox size={17} aria-hidden="true" />
+                    <span><strong>{planningBacklog.length}</strong> 待安排</span>
+                  </button>
+                </div>
+              )}
+              <button className="primary-button" title="新建待办（Ctrl+N）" aria-keyshortcuts="Control+N" onClick={() => createTask()}>
+                <Plus size={17} />
+                新建待办
+              </button>
+            </div>
           </div>
           {error && (
             <div className="error-banner">
@@ -1085,55 +1178,6 @@ export default function App() {
           )}
           {view === "today" && (
             <>
-              <div className="week-toolbar">
-                <div
-                  className="inline week-navigation"
-                  aria-label="切换工作台周次"
-                >
-                  <button
-                    className="icon-button"
-                    aria-label="上一周"
-                    onClick={() => setDashboardWeek(addDays(visibleWeek, -7))}
-                  >
-                    <ChevronLeft size={19} />
-                  </button>
-                  <strong data-testid="dashboard-week">
-                    {visibleWeek} — {visibleDays[6]}
-                  </strong>
-                  <button
-                    className="icon-button"
-                    aria-label="下一周"
-                    onClick={() => setDashboardWeek(addDays(visibleWeek, 7))}
-                  >
-                    <ChevronRight size={19} />
-                  </button>
-                  <button
-                    className="secondary-button"
-                    onClick={() => setDashboardWeek(null)}
-                  >
-                    本周
-                  </button>
-                </div>
-                <button
-                  className="week-progress-button"
-                  onClick={() => {
-                    setReviewDate(visibleWeek);
-                    setAiText("");
-                    setView("review");
-                  }}
-                >
-                  <ChartNoAxesCombined size={15} />
-                  <span>查看此周复盘</span>
-                  <progress
-                    max={dashboardStats.total || 1}
-                    value={dashboardStats.completed}
-                    aria-label="所选周完成进度"
-                  />
-                  <strong>
-                    {dashboardStats.completed}/{dashboardStats.total}
-                  </strong>
-                </button>
-              </div>
               <form
                 className="quick-task"
                 onSubmit={(event) => {
@@ -1141,7 +1185,7 @@ export default function App() {
                   if (quickText.trim()) submitQuickTask();
                 }}
               >
-                <label htmlFor="quick-task-input">一句话创建待办</label>
+                <label htmlFor="quick-task-input"><Plus size={16} aria-hidden="true" /> 一句话创建待办</label>
                 <div className="quick-task-field">
                   <input
                     id="quick-task-input"
@@ -1158,7 +1202,7 @@ export default function App() {
                       )
                         event.preventDefault();
                     }}
-                    placeholder="例如：明天下午三点开会"
+                    placeholder="明天下午三点开会"
                     maxLength={360}
                     aria-describedby="quick-task-feedback"
                   />
@@ -1177,8 +1221,7 @@ export default function App() {
                   }
                   role="status"
                 >
-                  {quickFeedback?.text ??
-                    "按 Enter 添加。日期可留空，从待办清单安排。"}
+                  {quickFeedback?.text ?? "按 Enter 添加。未写日期的事项会进入「待安排」。"}
                 </p>
               </form>
               <div className="week-workspace">
@@ -1187,9 +1230,36 @@ export default function App() {
                   today={today}
                   tasks={state.tasks}
                   settings={state.settings}
-                  onTaskClick={setTaskModal}
+                  onTaskClick={editTask}
                   onTaskToggle={toggle}
                   onDayClick={createTask}
+                  toolbar={(
+                    <div className="week-toolbar">
+                      <div className="inline week-navigation" aria-label="切换工作台周次">
+                        <button className="icon-button" aria-label="上一周" title="上一周" onClick={() => setDashboardWeek(addDays(visibleWeek, -7))}>
+                          <ChevronLeft size={17} />
+                        </button>
+                        <strong data-testid="dashboard-week">{visibleWeek} — {visibleDays[6]}</strong>
+                        <button className="icon-button" aria-label="下一周" title="下一周" onClick={() => setDashboardWeek(addDays(visibleWeek, 7))}>
+                          <ChevronRight size={17} />
+                        </button>
+                        <button className="secondary-button" onClick={() => setDashboardWeek(null)}>本周</button>
+                      </div>
+                      <button
+                        className="week-progress-button"
+                        onClick={() => {
+                          setReviewDate(visibleWeek);
+                          setAiText("");
+                          setView("review");
+                        }}
+                      >
+                        <ChartNoAxesCombined size={15} aria-hidden="true" />
+                        <span>查看此周复盘</span>
+                        <progress max={dashboardStats.total || 1} value={dashboardStats.completed} aria-label="所选周完成进度" />
+                        <strong>{dashboardStats.completed}/{dashboardStats.total}</strong>
+                      </button>
+                    </div>
+                  )}
                 />
                 <aside className="week-sidebar" aria-label="待办与便笺">
                   <section className="card week-task-panel">
@@ -1206,7 +1276,7 @@ export default function App() {
                       </div>
                       <button
                         className="text-button muted"
-                        onClick={() => setView("tasks")}
+                        onClick={() => openTasks("all")}
                       >
                         全部待办
                         <ChevronRight size={14} />
@@ -1263,7 +1333,7 @@ export default function App() {
                   </section>
                 </aside>
               </div>
-              <details className="card workspace-tools">
+              <details className="card workspace-tools" ref={focusTools}>
                 <summary>
                   <span>
                     <Coffee size={16} />
@@ -1271,7 +1341,7 @@ export default function App() {
                   </span>
                   <span className="subtle">
                     {focusEnd
-                      ? `进行中 · ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`
+                      ? `${focusMode === "focus" ? "正在专注" : "正在休息"} · ${focusClock}`
                       : `今日专注 ${focusToday} 分钟`}
                   </span>
                 </summary>
@@ -1287,6 +1357,8 @@ export default function App() {
                     <div className="segmented">
                       <button
                         className={focusMode === "focus" ? "selected" : ""}
+                        aria-pressed={focusMode === "focus"}
+                        disabled={Boolean(focusEnd)}
                         onClick={() => {
                           setFocusMode("focus");
                           setFocusEnd(null);
@@ -1297,6 +1369,8 @@ export default function App() {
                       </button>
                       <button
                         className={focusMode === "break" ? "selected" : ""}
+                        aria-pressed={focusMode === "break"}
+                        disabled={Boolean(focusEnd)}
                         onClick={() => {
                           setFocusMode("break");
                           setFocusEnd(null);
@@ -1307,9 +1381,7 @@ export default function App() {
                       </button>
                     </div>
                     <div className={`timer ${focusEnd ? "running" : ""}`}>
-                      {String(Math.floor(remaining / 60)).padStart(2, "0")}
-                      <span>:</span>
-                      {String(remaining % 60).padStart(2, "0")}
+                      {focusClock}
                     </div>
                     <select
                       className="focus-select"
@@ -1317,7 +1389,7 @@ export default function App() {
                       value={focusTask}
                       onChange={(e) => setFocusTask(e.target.value)}
                     >
-                      <option value="">只专注于眼前这一刻</option>
+                      <option value="">不关联待办</option>
                       {activeToday
                         .filter((t) => !t.done)
                         .map((t) => (
@@ -1356,14 +1428,13 @@ export default function App() {
                         }}
                       >
                         {focusEnd ? <Pause size={16} /> : <Play size={16} />}{" "}
-                        {focusEnd ? "暂停" : "开始专注"}
+                        {focusEnd ? "暂停" : focusMode === "focus" ? "开始专注" : "开始休息"}
                       </button>
                     </div>
-                    <p>专注时，世界可以等一等。</p>
                   </section>
                   <section className="card countdown-card">
                     <div className="card-heading">
-                      <h2>值得期待的日子</h2>
+                      <h2>节日与节气</h2>
                       <Sparkles size={16} />
                     </div>
                     {upcoming.map((d, i) => (
@@ -1473,53 +1544,49 @@ export default function App() {
           {view === "tasks" && (
             <section className="card all-tasks">
               <div className="list-toolbar">
-                <div className="filter-tabs">
-                  {[
-                    ["all", "全部"],
-                    ["today", "今天"],
-                    ["high", "高优先级"],
-                    ["unscheduled", "未排期"],
-                    ["done", "已完成"],
-                  ].map(([k, v]) => (
+                <div className="filter-tabs" role="group" aria-label="筛选待办">
+                  {taskFilters.map(([value, label]) => (
                     <button
-                      key={k}
-                      className={filter === k ? "active" : ""}
-                      onClick={() => setFilter(k)}
+                      key={value}
+                      type="button"
+                      className={filter === value ? "active" : ""}
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
                     >
-                      {v}
+                      {label}
                     </button>
                   ))}
                 </div>
-                <label className="search-box">
-                  <Search size={16} />
+                <div className="search-box">
+                  <Search size={16} aria-hidden="true" />
                   <input
-                    placeholder="搜索待办…"
+                    aria-label="搜索待办"
+                    placeholder="搜索名称和步骤"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
-                </label>
+                  {query && (
+                    <button type="button" className="icon-button" aria-label="清除待办搜索" onClick={() => setQuery("")}>
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="task-list">
-                {(() => {
-                  const ts = (
-                    filter === "today"
-                      ? activeToday
-                      : taskCollection(state, today)
-                  )
-                    .filter(
-                      (t) =>
-                        (filter !== "high" || t.priority === "high") &&
-                        (filter !== "unscheduled" || !t.date) &&
-                        (filter !== "done" || t.done) &&
-                        t.title.toLowerCase().includes(query.toLowerCase()),
-                    )
-                    .sort(
-                      (a, b) =>
-                        Number(a.done) - Number(b.done) ||
-                        a.date.localeCompare(b.date),
-                    );
-                  return ts.length ? ts.map((task) => taskRow(task)) : taskEmpty;
-                })()}
+              <p className="list-result-count" role="status">{visibleTasks.length} 件待办</p>
+              <div className="task-list" aria-label="筛选结果">
+                {visibleTasks.length ? (
+                  visibleTasks.map((task) => taskRow(task, filter === "backlog" ? today : undefined))
+                ) : (
+                  <div className="empty-state">
+                    <div className="empty-symbol"><CheckCheck size={25} aria-hidden="true" /></div>
+                    <h3>{query.trim() ? "没有匹配的待办" : "这里还没有待办"}</h3>
+                    {query.trim() ? (
+                      <button type="button" className="text-button" onClick={() => setQuery("")}>清除搜索</button>
+                    ) : filter !== "all" ? (
+                      <button type="button" className="text-button" onClick={() => openTasks("all")}>查看全部待办</button>
+                    ) : null}
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -1689,7 +1756,6 @@ export default function App() {
                     </h2>
                   </div>
                   <div className="advice">
-                    <span>01</span>
                     <div>
                       <h3>
                         {weekTasks.length
@@ -1704,7 +1770,6 @@ export default function App() {
                     </div>
                   </div>
                   <div className="advice">
-                    <span>02</span>
                     <div>
                       <h3>
                         {weekRate >= 80
@@ -1734,7 +1799,7 @@ export default function App() {
                                 state.settings.aiEndpoint,
                               ))
                           ) {
-                            setSettingsOpen(true);
+                            openSettings();
                             tell("先在偏好设置中配置模型与 API Key");
                             return;
                           }
@@ -1877,11 +1942,8 @@ export default function App() {
           {view !== "today" && (
             <footer className="page-footer">
               <span>
-                <Flower2 size={13} />
-                花笺 · 让每一天，轻一点
-              </span>
-              <span>
-                数据保存在这台电脑 · {ready ? "自动保存" : "正在读取"}
+                <HardDrive size={13} aria-hidden="true" />
+                {error ? "本机保存遇到问题" : "本机自动保存"}
               </span>
             </footer>
           )}
@@ -1899,6 +1961,7 @@ export default function App() {
           selectNote={(note) => {
             if (editNote(note)) {
               setSearchOpen(false);
+              dialogTrigger.current = null;
               setView("notes");
               requestAnimationFrame(() =>
                 document
@@ -1931,13 +1994,21 @@ export default function App() {
         />
       )}
       {toast && (
-        <div className="toast" role="status">
-          <Check size={17} />
-          {toast}
+        <div className="toast">
+          <span className="toast-message" role="status">
+            <Check size={17} aria-hidden="true" />
+            {toast.message}
+          </span>
+          {toast.move && (
+            <button type="button" className="toast-action" onClick={() => undoAgendaMove(toast.move!)}>
+              <Undo2 size={14} aria-hidden="true" />
+              撤销改期
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="关闭提示"
-            onClick={() => setToast("")}
+            onClick={() => setToast(null)}
           >
             <X size={14} />
           </button>
@@ -1950,10 +2021,7 @@ export default function App() {
           task={taskModal}
           date={taskDateOverride ?? (view === "calendar" ? selected : today)}
           state={state}
-          close={() => {
-            setTaskModal(null);
-            setTaskDateOverride(null);
-          }}
+          close={closeTaskDialog}
           save={(tasks) => {
             const updated = upsertTasks(
               state.tasks,
@@ -1969,8 +2037,7 @@ export default function App() {
               const targetWeek = weekStart(tasks[0].date);
               setDashboardWeek(targetWeek === currentWeek ? null : targetWeek);
             }
-            setTaskModal(null);
-            setTaskDateOverride(null);
+            closeTaskDialog();
             tell(
               tasks.length > 1
                 ? `已安排 ${tasks.length} 个工作日步骤`
@@ -1984,7 +2051,10 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           state={state}
-          close={() => setSettingsOpen(false)}
+          close={() => {
+            setSettingsOpen(false);
+            restoreDialogFocus();
+          }}
           save={(s) => {
             change((x) => ({ ...x, settings: s }));
             if (!focusEnd)
@@ -2065,7 +2135,7 @@ function TaskRow({
           {t.steps.length > 0 && (
             <button
               className="step-toggle"
-              aria-label="展开任务步骤"
+              aria-label={expanded ? "收起任务步骤" : "展开任务步骤"}
               onClick={() => setExpanded(!expanded)}
               aria-expanded={expanded}
             >
@@ -2218,6 +2288,18 @@ function TaskModal({
             }
           }}
         >
+          <label className="field">
+            待办名称
+            <input
+              data-testid="task-title-input"
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="准备周五的部门会议"
+              required
+              maxLength={300}
+            />
+          </label>
           {!existing && (
             <label className="field task-template-field">
               待办模板（可选）
@@ -2236,18 +2318,6 @@ function TaskModal({
               </select>
             </label>
           )}
-          <label className="field">
-            待办名称
-            <input
-              data-testid="task-title-input"
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="比如：准备周五的部门会议"
-              required
-              maxLength={300}
-            />
-          </label>
           <div className="form-row">
             <label className="field">
               安排日期（可选）
@@ -2368,8 +2438,8 @@ function TaskModal({
               将按总时长与每天上限分成独立待办，跳过休息日。沿用所选优先级和提醒时间，小步骤保留在首日待办中。
             </div>
           )}
-          {err && <p className="error-text">{err}</p>}
           <div className="modal-footer">
+            {err && <p className="error-text" role="alert">{err}</p>}
             <button type="button" className="secondary-button" onClick={close}>
               取消
             </button>

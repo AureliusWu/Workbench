@@ -59,18 +59,29 @@ async function loadState() {
 async function testShortScreen() {
   const original = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   await page.setViewportSize({ width: 1000, height: 600 });
-  await page.getByRole('button', { name: /^偏好设置/ }).click();
+  const settingsTrigger = page.getByRole('button', { name: /^偏好设置/ });
+  const settingsBounds = await settingsTrigger.boundingBox();
+  assert.ok(settingsBounds && settingsBounds.y + settingsBounds.height <= 600, 'settings should be visible without scrolling the sidebar');
+  await settingsTrigger.click();
   const settings = page.getByTestId('settings-view');
   await settings.waitFor({ state: 'visible' });
   await page.screenshot({ path: path.join(evidenceDir, 'short-screen-settings.png') });
   await settings.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: '日历日程', exact: true }).click();
   await page.getByRole('button', { name: '今日工作台', exact: true }).click();
+  const create = page.getByRole('button', { name: '新建待办', exact: true });
+  await create.click();
+  const draft = page.getByRole('dialog', { name: '新建待办' });
+  await draft.getByTestId('task-title-input').fill('短窗口测试草稿');
+  const save = await draft.getByTestId('add-task-submit').boundingBox();
+  assert.ok(save && save.y + save.height <= 600, 'save must stay reachable in the short editor');
+  await page.keyboard.press('Escape');
+  await waitFor(() => create.evaluate(element => element === document.activeElement), 'focus returned to the task button');
   await page.screenshot({ path: path.join(evidenceDir, 'short-screen-navigation.png') });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflow, false, 'short screen must not introduce horizontal overflow');
   await page.setViewportSize(original);
-  measurements.shortScreen = { status: 'PASS', viewport: { width: 1000, height: 600 }, settingsOpenedWithNormalClick: true, navigationReachable: true };
+  measurements.shortScreen = { status: 'PASS', viewport: { width: 1000, height: 600 }, settingsVisibleWithoutScroll: true, navigationReachable: true, editorActionsVisible: true, dialogFocusReturns: true };
 }
 
 async function selectCalendarDate(key) {
@@ -204,8 +215,14 @@ async function testFocusCompletion() {
   await page.getByTestId('focus-start').click();
   await page.getByRole('button', { name: '重置计时', exact: true }).click();
   await page.clock.resume();
+  await page.getByRole('button', { name: '短休息', exact: true }).click();
+  await page.getByRole('button', { name: '开始休息', exact: true }).click();
+  await openView('灵感便签');
+  await page.getByRole('button', { name: '打开正在运行的计时器', exact: true }).click();
+  await page.getByRole('button', { name: '暂停', exact: true }).click();
+  await page.getByRole('button', { name: '专注', exact: true }).click();
   await page.locator('.workspace-tools summary').click();
-  measurements.focusRegression = { status: 'PASS', completedSessions: 1, minutes: 1, duplicateSessions: 0 };
+  measurements.focusRegression = { status: 'PASS', completedSessions: 1, minutes: 1, duplicateSessions: 0, timerReachableAcrossViews: true };
 }
 
 async function testFiles() {
@@ -434,8 +451,19 @@ async function testWorkspaceUpgrade() {
   await openView('今日工作台');
   await page.keyboard.press('Control+k');
   const search = page.getByRole('dialog', { name: '搜索工作台' });
-  await search.getByRole('textbox', { name: '搜索待办和便笺' }).fill('检查投影设备');
-  await search.getByRole('textbox', { name: '搜索待办和便笺' }).press('Enter');
+  const searchInput = search.getByRole('textbox', { name: '搜索待办和便笺' });
+  await searchInput.fill('会议');
+  const matches = search.locator('.search-hit');
+  assert.ok(await matches.count() > 1);
+  await searchInput.press('ArrowDown');
+  assert.equal(await matches.first().evaluate(element => document.activeElement === element), true);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await matches.nth(1).evaluate(element => document.activeElement === element), true);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await searchInput.evaluate(element => document.activeElement === element), true);
+  await searchInput.fill('检查投影设备');
+  await searchInput.press('Enter');
   assert.equal(await page.getByTestId('task-title-input').inputValue(), '核对会议室预约');
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByRole('button', { name: '搜索工作台', exact: true }).click();
@@ -514,21 +542,36 @@ async function testDayAgenda() {
   assert.equal(await row(today, movingTitle).count(), 0);
   const moved = await waitFor(async () => (await loadState()).tasks.find(task => task.id === initial.id && task.date === tomorrowKey), 'agenda move preserves ID');
   assert.deepEqual(moved, { ...initial, date: tomorrowKey });
+  await page.getByRole('button', { name: '撤销改期', exact: true }).click();
+  const restored = await waitFor(async () => (await loadState()).tasks.find(task => task.id === initial.id && task.date === todayKey), 'undo restores the original planning date');
+  assert.deepEqual(restored, initial);
+  await row(today, movingTitle).getByRole('button', { name: `移到明天 ${movingTitle}`, exact: true }).click();
   await row(tomorrow, movingTitle).getByRole('checkbox').check();
   const completed = await waitFor(async () => (await loadState()).tasks.find(task => task.id === initial.id && task.done), 'completion saved on the planned date');
   assert.equal(completed.date, tomorrowKey);
   assert.equal(await row(tomorrow, movingTitle).getByRole('button', { name: /^移到今天/ }).count(), 0);
   assert.match(await row(tomorrow, movingTitle).getAttribute('class'), /\bdone\b/);
+  const completedGroup = tomorrow.locator('.day-agenda-completed summary');
+  await completedGroup.click();
+  await row(tomorrow, movingTitle).waitFor({ state: 'hidden' });
+  await completedGroup.click();
+  await row(tomorrow, movingTitle).waitFor();
 
   await page.getByRole('button', { name: '新建待办', exact: true }).click();
   let modal = page.getByRole('dialog', { name: '新建待办' });
   await modal.getByTestId('task-title-input').fill(backlogTitle);
   await modal.getByLabel(/安排日期/).fill('');
   await modal.getByTestId('add-task-submit').click();
-  const backlog = page.getByTestId('agenda-backlog');
-  await backlog.locator('summary').click();
   const unscheduled = await waitFor(async () => (await loadState()).tasks.find(task => task.title === backlogTitle), 'backlog task persists');
   assert.equal(unscheduled.date, '');
+  await openView('今日工作台');
+  await page.locator('.today-shortcuts').getByRole('button', { name: /待安排/ }).click();
+  assert.equal(await page.getByRole('button', { name: '待安排', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('textbox', { name: '搜索待办', exact: true }).fill(backlogTitle);
+  await page.getByTestId('task-item').getByRole('button', { name: backlogTitle, exact: true }).waitFor();
+  await open();
+  const backlog = page.getByTestId('agenda-backlog');
+  await backlog.locator('summary').click();
   await row(backlog, backlogTitle).getByRole('button', { name: `移到今天 ${backlogTitle}`, exact: true }).click();
   await row(today, backlogTitle).waitFor();
   await waitFor(async () => (await loadState()).tasks.some(task => task.id === unscheduled.id && task.date === todayKey), 'explicit backlog scheduling persists');
@@ -558,7 +601,8 @@ async function testDayAgenda() {
   assert.deepEqual((await loadState()).tasks.find(task => task.id === historical.id), historical);
   measurements.dayAgenda = {
     status: 'PASS', quickEntry: true, draftsSurviveNavigation: true, draftsBlockRestart: true,
-    rescheduleRetainedOriginalId: true, completedKeptPlannedDate: true, backlogExplicit: true,
+    rescheduleRetainedOriginalId: true, rescheduleUndo: true, completedKeptPlannedDate: true,
+    completedGroupCollapses: true, backlogExplicit: true, dashboardBacklogShortcut: true,
     templatePreservedDraft: true, historicalRecordUnchanged: true, restart: true, narrowViewport: '1000x600',
   };
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search, StickyNote, ListTodo, X } from "lucide-react";
 import type { Note, Task } from "../types";
 
@@ -18,6 +18,8 @@ export function WorkspaceSearch({
   selectNote: (note: Note) => void;
 }) {
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const hits = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     if (!term) return [];
@@ -53,6 +55,7 @@ export function WorkspaceSearch({
         <div className="search-dialog-field">
           <Search size={21} />
           <input
+            ref={searchInput}
             autoFocus
             aria-label="搜索待办和便笺"
             placeholder="搜索待办和便笺…"
@@ -69,12 +72,10 @@ export function WorkspaceSearch({
                 event.preventDefault();
                 choose(hits[0]);
               }
-              if (event.key === "ArrowDown") {
+              if (hits.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
-                event.currentTarget
-                  .closest("section")
-                  ?.querySelector<HTMLButtonElement>(".search-hit")
-                  ?.focus();
+                const buttons = results.current?.querySelectorAll<HTMLButtonElement>(".search-hit");
+                buttons?.[event.key === "ArrowDown" ? 0 : buttons.length - 1]?.focus();
               }
             }}
           />
@@ -87,7 +88,21 @@ export function WorkspaceSearch({
             <X size={18} />
           </button>
         </div>
-        <div className="search-results" aria-label="搜索结果">
+        <div
+          ref={results}
+          className="search-results"
+          aria-label="搜索结果"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".search-hit"));
+            const index = buttons.indexOf(event.target as HTMLButtonElement);
+            if (index < 0) return;
+            event.preventDefault();
+            const next = index + (event.key === "ArrowDown" ? 1 : -1);
+            if (next < 0) searchInput.current?.focus();
+            else buttons[next]?.focus();
+          }}
+        >
           {!hits.length && (
             <p className="search-empty" role="status">
               {query.trim()
@@ -124,6 +139,11 @@ export function WorkspaceSearch({
               <ArrowUpRight size={15} />
             </button>
           ))}
+        </div>
+        <div className="search-keys">
+          <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
+          <span><kbd>Enter</kbd> 打开</span>
+          <span><kbd>Esc</kbd> 关闭</span>
         </div>
       </section>
     </div>
