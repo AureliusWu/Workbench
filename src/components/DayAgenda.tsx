@@ -11,6 +11,8 @@ const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
   weekday: "short",
 });
 
+type AgendaDay = "today" | "tomorrow";
+
 interface DayAgendaProps {
   today: string;
   tomorrow: string;
@@ -18,6 +20,8 @@ interface DayAgendaProps {
   tomorrowTasks: Task[];
   backlog: Task[];
   settings: Pick<Settings, "lastSaturdayWork" | "dayOverrides">;
+  drafts: Record<AgendaDay, string>;
+  onDraftChange: (day: AgendaDay, draft: string) => void;
   onAdd: (title: string, date: string) => void;
   renderTask: (task: Task, targetDate?: string) => ReactNode;
 }
@@ -27,12 +31,15 @@ type DayPanelProps = Pick<DayAgendaProps, "settings" | "onAdd" | "renderTask"> &
   targetDate: string;
   tasks: Task[];
   isToday: boolean;
+  draft: string;
+  onDraftChange: (draft: string) => void;
 };
 
-function DayPanel({ date, targetDate, tasks, isToday, settings, onAdd, renderTask }: DayPanelProps) {
+function DayPanel({
+  date, targetDate, tasks, isToday, settings, draft, onDraftChange, onAdd, renderTask,
+}: DayPanelProps) {
   const headingId = useId();
   const errorId = useId();
-  const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const day = useMemo(() => getDayInfo(date, settings), [date, settings]);
   const pending = tasks.filter((task) => !task.done);
@@ -47,7 +54,7 @@ function DayPanel({ date, targetDate, tasks, isToday, settings, onAdd, renderTas
     if (!title) return;
     try {
       onAdd(title, date);
-      setDraft("");
+      onDraftChange("");
       setError("");
     } catch (error) {
       setError(error instanceof Error ? error.message : "添加待办失败，请重试。");
@@ -80,7 +87,7 @@ function DayPanel({ date, targetDate, tasks, isToday, settings, onAdd, renderTas
           maxLength={300}
           value={draft}
           onChange={(event) => {
-            setDraft(event.target.value);
+            onDraftChange(event.target.value);
             setError("");
           }}
           onKeyDown={(event) => {
@@ -115,11 +122,33 @@ function DayPanel({ date, targetDate, tasks, isToday, settings, onAdd, renderTas
   );
 }
 
-export function DayAgenda({ today, tomorrow, todayTasks, tomorrowTasks, backlog, settings, onAdd, renderTask }: DayAgendaProps) {
+export function DayAgenda({
+  today, tomorrow, todayTasks, tomorrowTasks, backlog, settings, drafts, onDraftChange, onAdd, renderTask,
+}: DayAgendaProps) {
   return (
     <div className="day-agenda" data-testid="day-agenda">
-      <DayPanel date={today} targetDate={tomorrow} tasks={todayTasks} isToday settings={settings} onAdd={onAdd} renderTask={renderTask} />
-      <DayPanel date={tomorrow} targetDate={today} tasks={tomorrowTasks} isToday={false} settings={settings} onAdd={onAdd} renderTask={renderTask} />
+      <DayPanel
+        date={today}
+        targetDate={tomorrow}
+        tasks={todayTasks}
+        isToday
+        settings={settings}
+        draft={drafts.today}
+        onDraftChange={(draft) => onDraftChange("today", draft)}
+        onAdd={onAdd}
+        renderTask={renderTask}
+      />
+      <DayPanel
+        date={tomorrow}
+        targetDate={today}
+        tasks={tomorrowTasks}
+        isToday={false}
+        settings={settings}
+        draft={drafts.tomorrow}
+        onDraftChange={(draft) => onDraftChange("tomorrow", draft)}
+        onAdd={onAdd}
+        renderTask={renderTask}
+      />
       {backlog.length > 0 && (
         <details className="card day-agenda-backlog" data-testid="agenda-backlog">
           <summary>

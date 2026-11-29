@@ -142,6 +142,7 @@ export default function App() {
   const [noteColor, setNoteColor] = useState<Note["color"]>("yellow");
   const [noteTagIds, setNoteTagIds] = useState<string[]>([]);
   const [quickText, setQuickText] = useState("");
+  const [agendaDrafts, setAgendaDrafts] = useState({ today: "", tomorrow: "" });
   const [quickFeedback, setQuickFeedback] = useState<{
     text: string;
     error?: boolean;
@@ -364,7 +365,11 @@ export default function App() {
 
   async function installAvailableUpdate() {
     if (!window.workbench || preparingUpdate.current) return;
-    if (quickText.trim() || noteText.trim()) {
+    if (
+      quickText.trim() ||
+      noteText.trim() ||
+      Object.values(agendaDrafts).some((draft) => draft.trim())
+    ) {
       setUpdateError("还有待办或便笺草稿，请先保存草稿，再重启更新。");
       return;
     }
@@ -1457,6 +1462,10 @@ export default function App() {
               tomorrowTasks={tomorrowTasks}
               backlog={planningBacklog}
               settings={state.settings}
+              drafts={agendaDrafts}
+              onDraftChange={(day, draft) => {
+                setAgendaDrafts((current) => ({ ...current, [day]: draft }));
+              }}
               onAdd={addQuickTask}
               renderTask={taskRow}
             />
@@ -2166,6 +2175,10 @@ function TaskModal({
           onSubmit={(e) => {
             e.preventDefault();
             try {
+              const taskSteps = reconcileTaskSteps(
+                existing?.steps ?? [],
+                steps.split("\n"),
+              );
               if (split) {
                 save(
                   planTask(
@@ -2179,14 +2192,7 @@ function TaskModal({
                     priority,
                     time,
                     reminder: !!time && reminder,
-                    steps:
-                      i === 0
-                        ? steps
-                            .split("\n")
-                            .map((x) => x.trim())
-                            .filter(Boolean)
-                            .map((title) => ({ id: uid(), title, done: false }))
-                        : [],
+                    steps: i === 0 ? taskSteps : [],
                   })),
                 );
                 return;
@@ -2201,13 +2207,7 @@ function TaskModal({
                   done: existing?.done || false,
                   completedAt: existing?.completedAt,
                   createdAt: existing?.createdAt || new Date().toISOString(),
-                  steps: reconcileTaskSteps(
-                    existing?.steps ?? [],
-                    steps
-                      .split("\n")
-                      .map((step) => step.trim())
-                      .filter(Boolean),
-                  ),
+                  steps: taskSteps,
                   repeat: !due || existing?.id.includes("::") ? "none" : repeat,
                   estimate,
                   reminder: Boolean(due && time && reminder),

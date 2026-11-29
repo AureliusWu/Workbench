@@ -457,6 +457,36 @@ async function testWorkspaceUpgrade() {
   measurements.workspaceUpgrade = { status: 'PASS', legacyStartupUnchanged: true, legacyImport: true, naturalTask: true, inlineCalendarCompletion: true, historicalMarkdown: true, tagsArchiveRestart: true, globalSearch: true, updateDialog: true, desktopViewport: '1366x768' };
 }
 
+async function testAgendaDrafts(todayInput, tomorrowInput) {
+  const todayDraft = '补写会议纪要';
+  const tomorrowDraft = '带上打印材料';
+  await todayInput.fill(todayDraft);
+  await tomorrowInput.fill(tomorrowDraft);
+  await openView('日历日程');
+  await openView('两日清单');
+  assert.equal(await todayInput.inputValue(), todayDraft);
+  assert.equal(await tomorrowInput.inputValue(), tomorrowDraft);
+
+  await todayInput.clear();
+  await app.evaluate(({ BrowserWindow, ipcMain }, currentVersion) => {
+    // Exercise the renderer's guard with a ready update without installing anything in the smoke profile.
+    ipcMain.removeHandler('update:install');
+    ipcMain.handle('update:install', () => { throw new Error('The renderer called the updater with a draft present.'); });
+    const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/dist/index.html'));
+    main.webContents.send('update:state', {
+      enabled: true, automatic: true, status: 'ready', currentVersion,
+      availableVersion: '999.0.0', message: '测试更新已准备好。',
+    });
+  }, measurements.version);
+  await page.getByRole('button', { name: '应用更新', exact: true }).click();
+  const updateDialog = page.getByRole('dialog', { name: '应用更新' });
+  await updateDialog.getByRole('button', { name: '重启更新', exact: true }).click();
+  assert.match(await updateDialog.getByRole('alert').textContent(), /还有待办或便笺草稿/);
+  await updateDialog.getByRole('button', { name: '稍后', exact: true }).click();
+  assert.equal(await tomorrowInput.inputValue(), tomorrowDraft);
+  await tomorrowInput.clear();
+}
+
 async function testDayAgenda() {
   const open = () => page.getByRole('button', { name: '两日清单', exact: true }).click();
   const today = page.getByTestId('agenda-today');
@@ -473,6 +503,8 @@ async function testDayAgenda() {
   const tomorrowKey = await tomorrow.locator('time').getAttribute('datetime');
   assert.ok(todayKey < tomorrowKey);
   const todayInput = today.getByRole('textbox', { name: '今天待办名称' });
+  const tomorrowInput = tomorrow.getByRole('textbox', { name: '明天待办名称' });
+  await testAgendaDrafts(todayInput, tomorrowInput);
   await todayInput.fill(movingTitle);
   await todayInput.press('Enter');
   const initial = await waitFor(async () => (await loadState()).tasks.find(task => task.title === movingTitle), 'agenda add persists');
@@ -515,8 +547,8 @@ async function testDayAgenda() {
   await page.screenshot({ path: path.join(evidenceDir, 'two-day-agenda.png') });
   await page.setViewportSize({ width: 1000, height: 600 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  await tomorrow.getByRole('textbox', { name: '明天待办名称' }).focus();
-  assert.equal(await tomorrow.getByRole('textbox', { name: '明天待办名称' }).evaluate(element => element === document.activeElement), true);
+  await tomorrowInput.focus();
+  assert.equal(await tomorrowInput.evaluate(element => element === document.activeElement), true);
   await close();
   await launch();
   await open();
@@ -524,7 +556,36 @@ async function testDayAgenda() {
   await restartedTask.waitFor();
   assert.equal(await restartedTask.getByRole('checkbox').isChecked(), true);
   assert.deepEqual((await loadState()).tasks.find(task => task.id === historical.id), historical);
-  measurements.dayAgenda = { status: 'PASS', quickEntry: true, rescheduleRetainedOriginalId: true, completedKeptPlannedDate: true, backlogExplicit: true, templatePreservedDraft: true, historicalRecordUnchanged: true, restart: true, narrowViewport: '1000x600' };
+  measurements.dayAgenda = {
+    status: 'PASS', quickEntry: true, draftsSurviveNavigation: true, draftsBlockRestart: true,
+    rescheduleRetainedOriginalId: true, completedKeptPlannedDate: true, backlogExplicit: true,
+    templatePreservedDraft: true, historicalRecordUnchanged: true, restart: true, narrowViewport: '1000x600',
+  };
+}
+
+async function testTaskSplitValidation() {
+  const title = '按工作日拆分验证';
+  await page.getByRole('button', { name: '新建待办', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新建待办' });
+  await modal.getByTestId('task-title-input').fill(title);
+  await modal.getByRole('checkbox', { name: '按工作日自动拆分日程' }).check();
+  await modal.getByLabel(/预计用时/).fill('95');
+  const steps = modal.getByLabel(/拆成小步骤/);
+  const submit = modal.getByRole('button', { name: '拆分并安排', exact: true });
+  await steps.fill('长'.repeat(1001));
+  await submit.click();
+  assert.match(await modal.locator('.error-text').textContent(), /单个小步骤请精简到 1000 字以内/);
+  assert.equal((await loadState()).tasks.some(task => task.title.startsWith(title)), false);
+
+  await steps.fill('确认拆分前的小步骤');
+  await submit.click();
+  const tasks = await waitFor(async () => {
+    const matches = (await loadState()).tasks.filter(task => task.title.startsWith(title));
+    return matches.length === 2 ? matches : null;
+  }, 'the corrected split plan is saved');
+  assert.deepEqual(tasks.map(task => task.estimate), [60, 35]);
+  assert.deepEqual(tasks.map(task => task.steps.map(step => step.title)), [['确认拆分前的小步骤'], []]);
+  measurements.taskSplitValidation = { status: 'PASS', invalidStepsRejectedBeforeSave: true, correctedPlanSaved: true };
 }
 
 async function main() {
@@ -661,6 +722,7 @@ async function main() {
 
   await testWorkspaceUpgrade();
   await testDayAgenda();
+  await testTaskSplitValidation();
 
   assert.deepEqual(errors, [], 'renderer must not emit runtime errors');
   const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
