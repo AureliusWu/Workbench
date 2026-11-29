@@ -9,7 +9,12 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  padding: 18px;
+  border-top: 3px solid #e7c8b6;
+  padding: 17px 19px 19px;
+}
+
+.day-agenda .day-agenda-card-today {
+  border-top-color: var(--accent);
 }
 
 .day-agenda-header {
@@ -40,7 +45,7 @@
 
 .day-agenda-heading h2 {
   margin: 0 0 3px;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 650;
 }
 
@@ -79,7 +84,7 @@
   min-width: 0;
   padding: 8px 10px;
   color: var(--ink);
-  background: var(--paper);
+  background: var(--paper-soft);
   border: 1px solid var(--line);
   border-radius: 9px;
   font: inherit;
@@ -112,9 +117,23 @@
 }
 
 .day-agenda-progress progress {
+  appearance: none;
   flex: 1;
   min-width: 0;
   height: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.day-agenda-progress progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.day-agenda-progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
 }
 
 .day-agenda-progress > span {
@@ -144,6 +163,34 @@
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
+}
+
+.day-agenda-completed summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 3px 5px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.day-agenda-completed summary::-webkit-details-marker {
+  display: none;
+}
+
+.day-agenda-completed summary > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.day-agenda-completed summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .day-agenda .task-row {
@@ -202,7 +249,7 @@
   color: var(--accent);
 }
 
-.day-agenda-backlog[open] .day-agenda-disclosure {
+:is(.day-agenda-backlog, .day-agenda-completed)[open] > summary .day-agenda-disclosure {
   transform: rotate(180deg);
 }
 

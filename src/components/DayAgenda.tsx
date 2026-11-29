@@ -62,7 +62,7 @@ function DayPanel({
   }
 
   return (
-    <section className="card day-agenda-card" aria-labelledby={headingId} data-testid={isToday ? "agenda-today" : "agenda-tomorrow"}>
+    <section className={`card day-agenda-card${isToday ? " day-agenda-card-today" : ""}`} aria-labelledby={headingId} data-testid={isToday ? "agenda-today" : "agenda-tomorrow"}>
       <div className="day-agenda-header">
         <span className={`day-agenda-icon${isToday ? "" : " tomorrow"}`}>
           <DayIcon size={21} aria-hidden="true" />
@@ -112,10 +112,13 @@ function DayPanel({
           {pending.length ? pending.map((task) => renderTask(task, targetDate)) : <p className="subtle day-agenda-empty">暂无未完成待办</p>}
         </div>
         {completed.length > 0 && (
-          <div className="day-agenda-group">
-            <h3>已完成 <span className="count-tag">{completed.length}</span></h3>
+          <details className="day-agenda-group day-agenda-completed" open>
+            <summary>
+              <span>已完成 <span className="count-tag">{completed.length}</span></span>
+              <ChevronDown className="day-agenda-disclosure" size={15} aria-hidden="true" />
+            </summary>
             {completed.map((task) => renderTask(task))}
-          </div>
+          </details>
         )}
       </div>
     </section>
