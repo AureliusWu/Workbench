@@ -47,12 +47,14 @@ function notify(title,body) {
 }
 async function showReminderPopup(title,body) {
   if(quitting)return;
-  const reminders=[...utilityWindows.values()].filter(entry=>entry.type==='notification');
-  if(reminders.length>=3)reminders[0].win.close();
+  const slots = [0, 1, 2];
+  const reminders = [...utilityWindows.values()].filter(entry => entry.type === 'notification' && !entry.win.isDestroyed());
+  if (reminders.length === slots.length) reminders.shift().win.destroy();
+  const slot = slots.find(index => reminders.every(entry => entry.slot !== index));
   const area=screen.getPrimaryDisplay().workArea,width=Math.min(380,area.width-24),height=174;
-  const win=new BrowserWindow({width,height,x:area.x+area.width-width-16,y:area.y+area.height-height-16-Math.min(reminders.length,2)*(height+8),frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,show:false,backgroundColor:'#fff4f8',webPreferences:{preload:utilityPreload,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const win=new BrowserWindow({width,height,x:area.x+area.width-width-16,y:area.y+area.height-height-16-slot*(height+8),frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,show:false,backgroundColor:'#fff4f8',webPreferences:{preload:utilityPreload,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   secureWindow(win);const id=win.webContents.id;
-  utilityWindows.set(id,{type:'notification',win,payload:{type:'notification',title,body}});
+  utilityWindows.set(id,{type:'notification',slot,win,payload:{type:'notification',title,body}});
   win.on('closed',()=>utilityWindows.delete(id));
   await win.loadFile(path.join(__dirname,'utility.html'));if(!win.isDestroyed())win.showInactive();
   const timer=setTimeout(()=>{if(!win.isDestroyed())win.close();},15000);timer.unref();win.once('closed',()=>clearTimeout(timer));
@@ -85,10 +87,17 @@ function createTray() {
 function persistLedger() {
   try {const temporary=`${ledgerFile()}.tmp`;fs.writeFileSync(temporary,JSON.stringify(reminderLedger));fs.renameSync(temporary,ledgerFile());}catch{}
 }
-function notificationOnce(id,title,body) { if(reminderLedger[id])return;reminderLedger[id]=Date.now();persistLedger();notify(title,body); }
+function notificationOnce(id, title, body, dueAt = 0) {
+  const notifiedAt = reminderLedger[id];
+  if (Number.isFinite(notifiedAt) && notifiedAt >= dueAt) return;
+  reminderLedger[id] = Date.now();
+  persistLedger();
+  notify(title, body);
+}
 function checkReminders() {
   if(!state&&storeError)return;
-  const now=new Date(),today=localDate(now),minute=now.getHours()*60+now.getMinutes();
+  const now = new Date();
+  const today = localDate(now);
   // The durable ledger avoids repeat alerts after app restarts.
   for(const [key,time]of Object.entries(reminderLedger))if(Number(time)<Date.now()-35*86400000)delete reminderLedger[key];
   const settings=state?.settings||{morningGreeting:true,name:''};
@@ -98,9 +107,13 @@ function checkReminders() {
   for(const task of state.tasks) {
     if(!task.date||!task.reminder||!task.time||task.done||!occursOn(task,today))continue;
     if(task.repeat!=='none'&&overrideIds.has(`${task.id}::${today}`))continue;
-    const [hour,min]=task.time.split(':').map(Number),due=hour*60+min;
-    // Catch reminders missed while the running computer slept earlier today.
-    if(minute>=due)notificationOnce(reminderKey(task,today),`待办提醒 · ${task.title}`,`${task.time} · ${task.priority==='high'?'高优先级':task.priority==='medium'?'中优先级':'低优先级'}，点击回到工作台。`);
+    const [hour, minute] = task.time.split(':').map(Number);
+    const due = new Date(now.getTime());
+    const dueAt = due.setHours(hour, minute, 0, 0);
+    if (now.getTime() < dueAt) continue;
+    const priority = { high: '高优先级', medium: '中优先级', low: '低优先级' }[task.priority];
+    // A later scheduled time can be due again after the day's previous reminder.
+    notificationOnce(reminderKey(task, today), `待办提醒 · ${task.title}`, `${task.time} · ${priority}，点击回到工作台。`, dueAt);
   }
 }
 function saveState(input, recovering=false) {if(storeError&&!recovering)throw new Error(`${storeError} 请先导入有效备份。`);const next=writeState(dataFile(),input);state=next;storeError=null;checkReminders();}
