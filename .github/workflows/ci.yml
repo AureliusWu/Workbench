@@ -2,7 +2,6 @@ name: Windows quality and signed updater lifecycle
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -10,6 +9,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: workbench-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows:
@@ -21,20 +24,29 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-      - run: npm run test:native
-      - run: node --test scripts/sign-update-test.cjs
+      - id: install
+        run: npm ci
+      - id: build
+        run: npm run build
+      - id: unit
+        run: npm test
+      - id: native
+        run: npm run test:native
+      - id: signer
+        run: node --test scripts/sign-update-test.cjs
       - name: Verify real Windows helper readiness and cancellation
+        id: handoff
         run: node --test scripts/handoff-windows-test.cjs
-      - run: npm run test:e2e
+      - id: desktop
+        run: npm run test:e2e
         env:
           WORKBENCH_E2E_CAPTURE: '0'
-      - run: npx electron-builder --win nsis --x64 --publish never
+      - id: package
+        run: npx electron-builder --win nsis --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify signed background update and retained data
+        id: upgrade
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -72,15 +84,18 @@ jobs:
       - name: Generate unsigned updater metadata
         run: npm run update:manifest
       - uses: actions/upload-artifact@v4
+        id: installer
         with:
           name: Workbench-installer-windows-x64
+          compression-level: 0
           path: |
             release/*.exe
             release/SHA256SUMS.txt
             release/workbench-update.unsigned.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: always()
+        id: evidence
+        if: ${{ !cancelled() }}
         with:
           name: Workbench-smoke-evidence
           path: |
@@ -90,3 +105,43 @@ jobs:
             artifacts/**/process.log
             artifacts/**/handoff-*.log
           if-no-files-found: ignore
+      - name: Summarize Windows verification
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          RESULT: ${{ job.status }}
+          INSTALL: ${{ steps.install.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          UNIT: ${{ steps.unit.outcome }}
+          NATIVE: ${{ steps.native.outcome }}
+          SIGNER: ${{ steps.signer.outcome }}
+          HANDOFF: ${{ steps.handoff.outcome }}
+          DESKTOP: ${{ steps.desktop.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          UPGRADE: ${{ steps.upgrade.outcome }}
+          INSTALLER: ${{ steps.installer.outcome }}
+          EVIDENCE: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          $checks = [ordered]@{
+            'Install dependencies' = $env:INSTALL
+            'Build' = $env:BUILD
+            'Unit tests' = $env:UNIT
+            'Native tests' = $env:NATIVE
+            'Signer tests' = $env:SIGNER
+            'Windows update helper' = $env:HANDOFF
+            'Desktop and reminder E2E' = $env:DESKTOP
+            'Windows installer build' = $env:PACKAGE
+            'Signed upgrade and data retention' = $env:UPGRADE
+            'Verified installer upload' = $env:INSTALLER
+          }
+          $summary = @('## Windows verification', '', "Overall result **$env:RESULT**", '', '| Check | Result |', '| --- | --- |')
+          foreach ($check in $checks.GetEnumerator()) {
+            $summary += "| $($check.Key) | $($check.Value) |"
+          }
+          if ($env:EVIDENCE) {
+            $summary += @('', "[Desktop and installer evidence]($env:EVIDENCE)")
+          }
+          $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          if ($env:RESULT -eq 'failure') {
+            Write-Output '::error title=Windows verification failed::Open the Windows verification summary to find the failing check and available diagnostic evidence.'
+          }

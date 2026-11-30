@@ -1,6 +1,8 @@
 # Unified Windows release pipeline
 
-The release workflow is agent-independent. Ordinary push/PR CI has no private key. The manually dispatched production release (or an explicit release request committed to main) invokes the same quality workflow on the selected main commit, downloads that run's verified artifact, signs its manifest, stages a draft, compares uploaded bytes and only then publishes. Existing tags/releases are not overwritten.
+Pull requests and pushes to main use the same Windows quality checks. A new commit cancels any superseded run for its pull request. On main, the **Publish signed Windows release** workflow runs the Windows checks once and publishes only for a manual dispatch or a push that adds or changes the contents of the release request. The production job downloads that run's verified installer, signs its manifest, stages a draft, compares uploaded bytes and publishes. Each published version creates a new tag, and the protected signing step alone receives the production key.
+
+The Actions summary shows each check's outcome and links to desktop and installer evidence when available. Workflow completion notifications follow the triggering user's GitHub Actions notification settings.
 
 ## One-time owner configuration
 
