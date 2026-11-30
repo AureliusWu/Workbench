@@ -66,7 +66,7 @@ function icon() {
 }
 function createMain() {
   const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  mainWindow=new BrowserWindow({width:Math.min(1440,area.width),height:Math.min(940,area.height),minWidth:Math.min(1000,area.width),minHeight:Math.min(700,area.height),show:false,frame:false,title:'花笺 Workbench',backgroundColor:'#fff8fb',icon:icon(),webPreferences:{preload,contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
+  mainWindow=new BrowserWindow({width:Math.min(1440,area.width),height:Math.min(940,area.height),minWidth:Math.min(1000,area.width),minHeight:Math.min(600,area.height),show:false,frame:false,title:'花笺 Workbench',backgroundColor:'#fff8fb',icon:icon(),webPreferences:{preload,contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
   secureWindow(mainWindow);
   mainWindow.once('ready-to-show',()=>mainWindow.show());
   mainWindow.on('close',event=>{if(!quitting){event.preventDefault();mainWindow.hide();}});
