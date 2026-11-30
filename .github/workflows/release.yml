@@ -3,16 +3,48 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/release-request.json']
 
 permissions:
   contents: read
 
-concurrency:
-  group: workbench-production-release
-  cancel-in-progress: false
-
 jobs:
+  request:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.request.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether this run requests a release
+        id: request
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          request=.github/release-request.json
+          publish=false
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+            publish=true
+          elif [[ -f "$request" && "$BEFORE_SHA" != '0000000000000000000000000000000000000000' ]]; then
+            if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$BEFORE_SHA^{commit}"; then
+              echo '::error::The pre-push commit is unavailable. The release request could not be checked.'
+              exit 1
+            fi
+            previous=$(git rev-parse --verify "$BEFORE_SHA:$request" 2>/dev/null || true)
+            current=$(git rev-parse --verify "HEAD:$request")
+            if [[ "$previous" != "$current" ]]; then
+              publish=true
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          printf '## Release request\n\nPublication requested **%s**\n' "$publish" >> "$GITHUB_STEP_SUMMARY"
+
   quality:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
@@ -20,8 +52,11 @@ jobs:
       contents: read
 
   publish:
-    needs: quality
-    if: github.ref == 'refs/heads/main'
+    needs: [quality, request]
+    if: github.ref == 'refs/heads/main' && needs.request.outputs.publish == 'true'
+    concurrency:
+      group: workbench-production-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production

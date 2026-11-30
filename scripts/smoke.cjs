@@ -632,6 +632,91 @@ async function testTaskSplitValidation() {
   measurements.taskSplitValidation = { status: 'PASS', invalidStepsRejectedBeforeSave: true, correctedPlanSaved: true };
 }
 
+async function testDesktopReminders() {
+  const original = await loadState();
+  const date = '2026-11-30';
+  const title = '桌面提醒回归';
+  const task = {
+    id: 'smoke-reminder', title, date, time: '10:00', priority: 'medium', done: false,
+    createdAt: `${date}T00:00:00Z`, steps: [], repeat: 'none', estimate: 25, reminder: true,
+  };
+  const fixture = { ...original, tasks: [task], settings: { ...original.settings, morningGreeting: false } };
+  const save = state => page.evaluate(value => window.workbench.save(value), state);
+  const ledgerPath = path.join(dataDir, 'notification-ledger.json');
+  const ledgerKey = `task:${task.id}:${date}`;
+  const readNoticeTime = () => JSON.parse(fs.readFileSync(ledgerPath, 'utf8'))[ledgerKey];
+  const findPopup = () => waitFor(async () => {
+    for (const window of app.windows()) {
+      if (window === page || window.isClosed()) continue;
+      const contents = await window.locator('#notification-title').textContent({ timeout: 250 }).catch(() => '');
+      if (contents === `待办提醒 · ${title}`) return window;
+    }
+  }, 'the scheduled reminder popup');
+
+  await app.evaluate(({ Notification }) => {
+    const RealDate = Date;
+    const fixture = { Date: RealDate, isSupported: Notification.isSupported, now: new RealDate(2026, 10, 30, 10, 10).getTime() };
+    globalThis.__smokeReminder = fixture;
+    globalThis.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [fixture.now])); }
+      static now() { return fixture.now; }
+    };
+    Notification.isSupported = () => false;
+  });
+  try {
+    await save(fixture);
+    const initial = await findPopup();
+    assert.match(await initial.locator('#notification-body').textContent(), /10:00/);
+    const firstNotice = readNoticeTime();
+    assert.ok(Number.isFinite(firstNotice));
+    await initial.getByRole('button', { name: '关闭提醒' }).click();
+    await waitFor(() => initial.isClosed(), 'the first reminder was dismissed');
+
+    fixture.tasks[0].time = '11:00';
+    await save(fixture);
+    assert.equal(readNoticeTime(), firstNotice, 'a rescheduled task must not alert before its new time');
+    await app.evaluate(() => { globalThis.__smokeReminder.now += 50 * 60 * 1000; });
+    await page.evaluate(() => window.workbench.windowAction('close'));
+    await save(fixture);
+    const rescheduled = await findPopup();
+    assert.match(await rescheduled.locator('#notification-body').textContent(), /11:00/);
+    const newNotice = readNoticeTime();
+    assert.ok(newNotice > firstNotice);
+    await save(fixture);
+    assert.equal(readNoticeTime(), newNotice);
+    const openPopups = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .filter(window => !window.webContents.getURL().endsWith('/dist/index.html')).length);
+    assert.equal(openPopups, 1, 'no additional desktop window should be opened for an already delivered reminder');
+    await rescheduled.locator('#open-workbench').click();
+    await waitFor(() => rescheduled.isClosed(), 'the second reminder returned to Workbench');
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(window => window.webContents.getURL().endsWith('/dist/index.html') && window.isVisible())), true);
+
+    for (let index = 1; index <= 4; index++) {
+      await page.evaluate(n => window.workbench.notify(`批量提醒 ${n}`, '检查弹窗间距'), index);
+    }
+    const bounds = await waitFor(async () => {
+      const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+        .filter(window => window.webContents.getURL().endsWith('/utility.html') && window.isVisible())
+        .map(window => window.getBounds()));
+      return windows.length === 3 ? windows.sort((a, b) => a.y - b.y) : null;
+    }, 'three visible fallback popups after a four-reminder burst');
+    for (let index = 1; index < bounds.length; index++) {
+      assert.ok(bounds[index - 1].y + bounds[index - 1].height <= bounds[index].y, 'reminder windows must not overlap');
+    }
+    measurements.desktopReminders = { status: 'PASS', rearmedAfterReschedule: true, duplicateSuppressed: true, openedFromTray: true, nonOverlappingPopups: bounds.length };
+  } finally {
+    await app.evaluate(({ BrowserWindow, Notification }) => {
+      globalThis.Date = globalThis.__smokeReminder.Date;
+      Notification.isSupported = globalThis.__smokeReminder.isSupported;
+      delete globalThis.__smokeReminder;
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.webContents.getURL().endsWith('/utility.html')) window.close();
+      }
+    });
+    await save(original);
+  }
+}
+
 async function main() {
   await launch();
   assert.equal(measurements.version, require('../package.json').version);
@@ -767,6 +852,7 @@ async function main() {
   await testWorkspaceUpgrade();
   await testDayAgenda();
   await testTaskSplitValidation();
+  await testDesktopReminders();
 
   assert.deepEqual(errors, [], 'renderer must not emit runtime errors');
   const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
