@@ -57,8 +57,11 @@ async function loadState() {
 }
 
 async function testShortScreen() {
-  const original = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  await page.setViewportSize({ width: 1000, height: 600 });
+  const mainWindow = await app.browserWindow(page);
+  const original = await mainWindow.evaluate(window => window.getSize());
+  await mainWindow.evaluate(window => window.setSize(1000, 600));
+  await waitFor(() => page.evaluate(() => innerWidth === 1000 && innerHeight === 600),
+    'native main window resized to 1000x600');
   const settingsTrigger = page.getByRole('button', { name: /^偏好设置/ });
   const settingsBounds = await settingsTrigger.boundingBox();
   assert.ok(settingsBounds && settingsBounds.y + settingsBounds.height <= 600, 'settings should be visible without scrolling the sidebar');
@@ -80,7 +83,8 @@ async function testShortScreen() {
   await page.screenshot({ path: path.join(evidenceDir, 'short-screen-navigation.png') });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflow, false, 'short screen must not introduce horizontal overflow');
-  await page.setViewportSize(original);
+  await mainWindow.evaluate((window, [width, height]) => window.setSize(width, height), original);
+  await mainWindow.dispose();
   measurements.shortScreen = { status: 'PASS', viewport: { width: 1000, height: 600 }, settingsVisibleWithoutScroll: true, navigationReachable: true, editorActionsVisible: true, dialogFocusReturns: true };
 }
 
