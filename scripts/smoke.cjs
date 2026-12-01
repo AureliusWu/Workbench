@@ -252,9 +252,33 @@ async function testFiles() {
     await page.getByRole('button', { name: '返回上一级文件夹' }).waitFor();
     assert.match(await page.locator('.folder-path').textContent(), /会议材料/);
     await page.getByRole('button', { name: '返回上一级文件夹' }).click();
-    await page.locator('.file-entry').filter({ hasText: '采购清单.docx' }).waitFor();
+    const procurementFile = page.locator('.file-entry').filter({ hasText: '采购清单.docx' });
+    const feedback = page.locator('.files-card').getByRole('alert');
+    const refresh = page.getByRole('button', { name: '刷新文件夹' });
+    await procurementFile.waitFor();
+
+    const movedFolder = path.join(evidenceDir, 'renamed-office-fixtures');
+    fs.renameSync(folder, movedFolder);
+    try {
+      await refresh.click();
+      await feedback.filter({ hasText: '无法读取文件夹' }).waitFor();
+      assert.match(await feedback.textContent(), /刷新或重新选择文件夹/);
+      await procurementFile.waitFor();
+    } finally {
+      fs.renameSync(movedFolder, folder);
+    }
+    await refresh.click();
+    await feedback.waitFor({ state: 'hidden' });
+    await procurementFile.waitFor();
+
+    fs.unlinkSync(path.join(folder, '采购清单.docx'));
+    await procurementFile.press('Enter');
+    await feedback.filter({ hasText: '无法打开「采购清单.docx」' }).waitFor();
+    await refresh.click();
+    await feedback.waitFor({ state: 'hidden' });
+    await procurementFile.waitFor({ state: 'hidden' });
     await openView('今日工作台');
-    measurements.files = { status: 'PASS', entries: entries.length, rejectedOutsideSelectedFolder: true, keyboardFolderNavigation: true };
+    measurements.files = { status: 'PASS', entries: entries.length, rejectedOutsideSelectedFolder: true, keyboardFolderNavigation: true, refreshAfterFolderMove: true, missingFileFeedback: true };
   } finally {
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = globalThis.__smokeOpenDialog; delete globalThis.__smokeOpenDialog; });
   }
