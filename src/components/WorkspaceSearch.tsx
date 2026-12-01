@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search, StickyNote, ListTodo, X } from "lucide-react";
 import type { Note, Task } from "../types";
-
-type Hit = { kind: "task"; data: Task } | { kind: "note"; data: Note };
+import { searchWorkspace, type WorkspaceHit } from "../lib/workspaceSearch";
 
 export function WorkspaceSearch({
   tasks,
@@ -20,26 +19,11 @@ export function WorkspaceSearch({
   const [query, setQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
-  const hits = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
-    if (!term) return [];
-    const includes = (value: string) =>
-      value.toLocaleLowerCase().includes(term);
-    const matchedTasks: Hit[] = tasks
-      .filter(
-        (task) =>
-          includes(task.title) ||
-          task.steps.some((step) => includes(step.title)),
-      )
-      .slice(0, 12)
-      .map((data) => ({ kind: "task", data }));
-    const matchedNotes: Hit[] = notes
-      .filter((note) => includes(note.text))
-      .slice(0, 8)
-      .map((data) => ({ kind: "note", data }));
-    return [...matchedTasks, ...matchedNotes];
-  }, [query, tasks, notes]);
-  function choose(hit: Hit) {
+  const hits = useMemo(
+    () => searchWorkspace(tasks, notes, query),
+    [query, tasks, notes],
+  );
+  function choose(hit: WorkspaceHit) {
     if (hit.kind === "task") selectTask(hit.data);
     else selectNote(hit.data);
   }

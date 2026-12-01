@@ -173,6 +173,7 @@ export default function App() {
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [fileFilter, setFileFilter] = useState("全部");
   const [folderHistory, setFolderHistory] = useState<string[]>([]);
+  const [fileError, setFileError] = useState("");
   const folderRequest = useRef(0);
   const saveQueue = useRef(Promise.resolve());
   const lastStored = useRef<AppState | null>(null);
@@ -465,29 +466,56 @@ export default function App() {
     return true;
   }
 
+  function showFileError(request: number, cause: unknown, fallback: string) {
+    if (request !== folderRequest.current) return;
+    const detail = cause instanceof Error
+      ? cause.message.replace(/^Error invoking remote method 'files:(select|list|open)': Error: /, "")
+      : "";
+    const hasRecoveryHint = detail.startsWith("该文件夹超过 ") || detail.startsWith("请先通过“选择文件夹”");
+    setFileError(hasRecoveryHint ? detail : fallback);
+  }
+
   async function browseFolder(
-    path: string,
-    history: string[],
+    path?: string,
+    history: string[] = [],
     retainFilter = false,
   ) {
-    if (!window.workbench) return;
+    const api = window.workbench;
+    if (!api) {
+      setFileError("请在桌面版选择本地文件夹。");
+      return;
+    }
     const request = ++folderRequest.current;
-    const entries = await window.workbench.listFiles(path);
-    if (request !== folderRequest.current) return;
-    setFolder(path);
-    setFiles(entries);
-    setFolderHistory(history);
-    setFileFilter((category) =>
-      retainFilter && entries.some((file) => file.category === category)
-        ? category
-        : "全部",
-    );
+    try {
+      const selected = path ?? await api.selectFolder();
+      if (!selected || request !== folderRequest.current) return;
+      const entries = await api.listFiles(selected);
+      if (request !== folderRequest.current) return;
+      setFolder(selected);
+      setFiles(entries);
+      setFolderHistory(history);
+      setFileFilter((category) =>
+        retainFilter && entries.some((file) => file.category === category)
+          ? category
+          : "全部",
+      );
+      setFileError("");
+    } catch (cause) {
+      showFileError(request, cause, "无法读取文件夹。请确认该位置仍可访问，再刷新或重新选择文件夹。");
+    }
   }
 
   async function openFileEntry(file: FileEntry) {
-    if (file.isDirectory)
-      await browseFolder(file.path, [...folderHistory, folder]);
-    else await window.workbench?.openPath(file.path);
+    if (file.isDirectory) return browseFolder(file.path, [...folderHistory, folder]);
+    const api = window.workbench;
+    if (!api) return;
+    const request = ++folderRequest.current;
+    try {
+      await api.openPath(file.path);
+      if (request === folderRequest.current) setFileError("");
+    } catch (cause) {
+      showFileError(request, cause, `无法打开「${file.name}」。请刷新文件夹，确认文件仍在后重试。`);
+    }
   }
 
   const searchableTasks = useMemo(
@@ -1835,19 +1863,13 @@ export default function App() {
                 </div>
                 <button
                   className="secondary-button"
-                  onClick={() =>
-                    run(async () => {
-                      if (!window.workbench)
-                        throw new Error("请在桌面版选择本地文件夹");
-                      const p = await window.workbench.selectFolder();
-                      if (p) await browseFolder(p, []);
-                    })
-                  }
+                  onClick={() => void browseFolder()}
                 >
                   <FolderOpen size={16} />
                   选择文件夹
                 </button>
               </div>
+              {fileError && <p className="error-banner" role="alert">{fileError}</p>}
               {folder ? (
                 <>
                   <div className="folder-path">
@@ -1856,14 +1878,7 @@ export default function App() {
                         className="icon-button"
                         type="button"
                         aria-label="返回上一级文件夹"
-                        onClick={() =>
-                          run(() =>
-                            browseFolder(
-                              folderHistory.at(-1)!,
-                              folderHistory.slice(0, -1),
-                            ),
-                          )
-                        }
+                        onClick={() => void browseFolder(folderHistory.at(-1), folderHistory.slice(0, -1))}
                       >
                         <ChevronLeft size={17} />
                       </button>
@@ -1873,11 +1888,7 @@ export default function App() {
                     <button
                       className="icon-button"
                       aria-label="刷新文件夹"
-                      onClick={() =>
-                        run(async () => {
-                          await browseFolder(folder, folderHistory, true);
-                        })
-                      }
+                      onClick={() => void browseFolder(folder, folderHistory, true)}
                     >
                       <RotateCcw size={15} />
                     </button>
@@ -1905,11 +1916,11 @@ export default function App() {
                         <button
                           className="file-entry"
                           key={f.path}
-                          onDoubleClick={() => run(() => openFileEntry(f))}
+                          onDoubleClick={() => void openFileEntry(f)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
-                              void run(() => openFileEntry(f));
+                              void openFileEntry(f);
                             }
                           }}
                         >
