@@ -4,7 +4,7 @@
 
 **Windows 10 / 11，64 位。数据保存在本机。**
 
-1.4 系列更新今日工作台和待办界面，提供待安排入口、改期撤销、键盘搜索和跨页面的专注计时入口。各版本的改动见[更新记录](CHANGELOG.md)。
+当前正式发行：[v1.4.1](https://github.com/AureliusWu/Workbench/releases/tag/v1.4.1)。1.4 系列更新今日工作台和待办界面，提供待安排入口、改期撤销、键盘搜索和跨页面的专注计时入口。各版本的改动见[更新记录](CHANGELOG.md)。
 
 ## 下载与运行
 
@@ -99,6 +99,10 @@ npm run dist
 端到端测试使用独立临时数据目录，不修改日常记录。`npm run test:installer` 仅允许在 GitHub 托管的临时 Windows 测试账户中执行，验证真实安装、覆盖升级、旧数据及密钥保留和卸载；在日常本机运行会拒绝修改安装注册表。可通过 `WORKBENCH_INSTALLER` 或 `-InstallerPath` 指定待测安装包，详见 [安装与升级约定](docs/INSTALLER.md)。
 
 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-icon.ps1` 可重新生成图标。
+
+## 维护者入口
+
+修改前先读 [AGENTS.md](AGENTS.md)。日常开发不修改发布请求、应用标识或更新签名；正式出包流程以 [发行说明](docs/RELEASE-AUTOMATION.md) 为准。
 
 ## 许可
 
