@@ -4,7 +4,7 @@ These rules apply equally to chat mode, Work mode, Codex and human developers.
 
 - Inspect main, recent commits, active branches and CI before edits; never overwrite concurrent work. Use focused commits, no force pushes.
 - Preserve appId, NSIS GUID, user data directory, schema compatibility and the Ed25519 trust anchor. Never disable signature or SHA-256 checks.
-- Run build, unit tests, native tests, Electron E2E and real Windows updater lifecycle. Failed CI is a blocker, not a waiver. Report actual run links/results.
+- Use `npm ci` with `package-lock.json`. Run local build, unit tests, native tests and isolated Electron E2E. The actual Windows installer and signed updater lifecycle run only in the ephemeral GitHub-hosted Windows account through `ci.yml`. Report observed local and CI results separately. Resolve failed CI checks before proceeding.
 - Use the hash-pinned published v1.2.0 installer as the Windows update baseline for v1.3.0 and later. Verify the helper's relaunched PID, visible window, installed version and protected data hashes in that run.
 - Never request secrets in chat, commit secrets, print them, or give normal CI access. The production environment secret is WORKBENCH_UPDATE_PRIVATE_KEY; only the trusted signing step may receive it.
 - This is a private-use two-person app; prioritize user feedback and stable updates. Keep one production environment and one explicit release flow; no extra service or enterprise approval chain. Treat workflow, signer and trust-anchor changes as security-sensitive; never bypass configured protections.

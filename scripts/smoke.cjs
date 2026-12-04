@@ -30,9 +30,12 @@ async function waitFor(check, description, timeout = 8000) {
 
 async function launch() {
   const start = performance.now();
+  // Keep viewport-size assertions independent of the desktop DPI.
+  const args = ['--force-device-scale-factor=1'];
+  if (!process.env.WORKBENCH_E2E_EXE) args.push(root);
   app = await electron.launch({
     executablePath,
-    args: process.env.WORKBENCH_E2E_EXE ? [] : [root],
+    args,
     cwd: root,
     env,
     timeout: 30000,
