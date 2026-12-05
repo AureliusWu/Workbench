@@ -96,7 +96,12 @@ npm run dist
 
 `release/` 包含 `Workbench-Setup-版本号-win-x64.exe` 一键安装程序。需要额外制作便携包时可运行 `npm run dist:portable`，产出 `Workbench-Portable-版本号-win-x64.exe`。
 
-端到端测试使用独立临时数据目录，不修改日常记录。`npm run test:installer` 仅允许在 GitHub 托管的临时 Windows 测试账户中执行，验证真实安装、覆盖升级、旧数据及密钥保留和卸载；在日常本机运行会拒绝修改安装注册表。可通过 `WORKBENCH_INSTALLER` 或 `-InstallerPath` 指定待测安装包，详见 [安装与升级约定](docs/INSTALLER.md)。
+[Windows CI](.github/workflows/ci.yml) 会运行构建、单元测试、原生测试、Electron 端到端测试和已签名更新链路的验证。`main` 推送由 [发布工作流](.github/workflows/release.yml) 调用同一套检查，发布请求另有门禁。
+
+端到端测试使用独立临时数据目录。`npm run test:installer` 和 `npm run test:updater` 仅允许在 GitHub 托管的临时 Windows 测试账户中执行，验证真实安装、覆盖升级、旧数据及密钥保留和卸载；在日常本机运行会拒绝修改安装注册表。可通过 `WORKBENCH_INSTALLER` 或 `-InstallerPath` 指定待测安装包，详见 [安装与升级约定](docs/INSTALLER.md)。
+
+`npm run test:e2e` 在测试进程中使用 100% 缩放，便于复现 1000×600 短窗口断言。
+设置 `WORKBENCH_E2E_CAPTURE=0` 可按 CI 的配置运行，跳过实际桌面截图与剪贴板检查。
 
 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-icon.ps1` 可重新生成图标。
 
