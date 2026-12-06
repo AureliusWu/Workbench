@@ -75,14 +75,15 @@ npm run build
 npm start
 ```
 
-前端热更新：
+在项目根目录运行 `npm run dev` 启动前端热更新。另开一个 PowerShell，在同一目录设置 [`.env.example`](.env.example) 里的变量后启动 Electron。
 
 ```powershell
-npm run dev
-# 另开一个 PowerShell
 $env:WORKBENCH_DEV_URL = 'http://127.0.0.1:5173'
+$env:WORKBENCH_DATA_DIR = '.workbench-dev.local'
 npm start
 ```
+
+Electron 启动时从进程环境读取这些可选变量。只需隔离数据时，可单独设置 `WORKBENCH_DATA_DIR`，并指向一个专用目录。
 
 测试与打包：
 
