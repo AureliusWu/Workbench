@@ -19,8 +19,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: npm
@@ -83,7 +83,7 @@ jobs:
           Set-Content -LiteralPath release/SHA256SUMS.txt -Value $checksumLines -Encoding utf8NoBOM
       - name: Generate unsigned updater metadata
         run: npm run update:manifest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         id: installer
         with:
           name: Workbench-installer-windows-x64
@@ -93,7 +93,7 @@ jobs:
             release/SHA256SUMS.txt
             release/workbench-update.unsigned.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         id: evidence
         if: ${{ !cancelled() }}
         with:
