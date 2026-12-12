@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note, Task } from "../types";
-import { searchWorkspace } from "./workspaceSearch";
+import { searchPreview, searchWorkspace } from "./workspaceSearch";
 
 const task = (id: string, title = id, steps: Task["steps"] = []): Task => ({
   id, title, steps, date: "", time: "", priority: "medium", done: false,
@@ -35,5 +35,27 @@ describe("workspace search", () => {
     const hits = searchWorkspace([...tasks, unusedTask], [...notes, unusedNote], "match");
     expect(hits).toHaveLength(20);
     expect(hits.map(hit => hit.data)).toEqual([...tasks, ...notes]);
+  });
+});
+
+describe("workspace search previews", () => {
+  it("shows the first matching step without replacing the task title", () => {
+    const data = task("meeting", "预约会议室", [
+      { id: "a", title: "确认日期", done: true },
+      { id: "b", title: "核对 HDMI 线", done: false },
+    ]);
+    expect(searchPreview({ kind: "task", data }, " hdmi ")).toEqual({
+      step: true, before: "核对 ", match: "HDMI", after: " 线",
+    });
+    expect(searchPreview({ kind: "task", data }, "会议")).toEqual({
+      step: false, before: "预约", match: "会议", after: "室",
+    });
+  });
+
+  it("keeps a literal match visible in a long, multiline note without splitting emoji", () => {
+    const data = note("note", "旧记录\n" + "📅".repeat(18) + "a+b 明天");
+    expect(searchPreview({ kind: "note", data }, "A+B")).toEqual({
+      step: false, before: "…" + "📅".repeat(12), match: "a+b", after: " 明天",
+    });
   });
 });
