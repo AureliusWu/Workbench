@@ -1024,10 +1024,23 @@ button.wb-week-day-heading:hover {
   flex: 1;
   min-width: 0;
 }
-.search-hit-copy strong {
+.search-hit-copy strong,
+.search-step {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.search-step {
+  font-size: 12px;
+}
+.search-hit-copy mark {
+  background: #ffe8a9;
+  color: #503610;
+  border-radius: 3px;
+}
+.search-keys [role="status"] {
+  margin-right: auto;
+  color: var(--accent-hover);
 }
 .search-hit-copy small,
 .search-hit > svg {

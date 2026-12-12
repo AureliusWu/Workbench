@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search, StickyNote, ListTodo, X } from "lucide-react";
 import type { Note, Task } from "../types";
-import { searchWorkspace, type WorkspaceHit } from "../lib/workspaceSearch";
+import { searchPreview, searchWorkspace, type WorkspaceHit } from "../lib/workspaceSearch";
 
 export function WorkspaceSearch({
   tasks,
@@ -20,7 +20,9 @@ export function WorkspaceSearch({
   const searchInput = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const hits = useMemo(
-    () => searchWorkspace(tasks, notes, query),
+    () => searchWorkspace(tasks, notes, query).map(hit => ({
+      ...hit, preview: searchPreview(hit, query),
+    })),
     [query, tasks, notes],
   );
   function choose(hit: WorkspaceHit) {
@@ -94,37 +96,43 @@ export function WorkspaceSearch({
                 : "输入关键词查找待办、子步骤和便笺正文。"}
             </p>
           )}
-          {hits.map((hit) => (
-            <button
-              key={`${hit.kind}:${hit.data.id}`}
-              type="button"
-              className="search-hit"
-              onClick={() => choose(hit)}
-            >
-              <span className={`search-hit-icon ${hit.kind}`}>
-                {hit.kind === "task" ? (
-                  <ListTodo size={17} />
-                ) : (
-                  <StickyNote size={17} />
-                )}
-              </span>
-              <span className="search-hit-copy">
-                <strong>
-                  {hit.kind === "task" ? hit.data.title : hit.data.text}
-                </strong>
-                <small>
-                  {hit.kind === "task"
-                    ? `${hit.data.date || "未排期"}${hit.data.done ? " · 已完成" : ""}`
-                    : hit.data.archivedAt
-                      ? "已归档便笺"
-                      : "便笺"}
-                </small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-          ))}
+          {hits.map((hit) => {
+            const { step, before, match, after } = hit.preview;
+            const excerpt = <>{before}{match && <mark>{match}</mark>}{after}</>;
+            return (
+              <button
+                key={`${hit.kind}:${hit.data.id}`}
+                type="button"
+                className="search-hit"
+                onClick={() => choose(hit)}
+              >
+                <span className={`search-hit-icon ${hit.kind}`}>
+                  {hit.kind === "task" ? (
+                    <ListTodo size={17} />
+                  ) : (
+                    <StickyNote size={17} />
+                  )}
+                </span>
+                <span className="search-hit-copy">
+                  <strong>
+                    {step && hit.kind === "task" ? hit.data.title : excerpt}
+                  </strong>
+                  {step && <span className="search-step">子步骤 · {excerpt}</span>}
+                  <small>
+                    {hit.kind === "task"
+                      ? `${hit.data.date || "未排期"}${hit.data.done ? " · 已完成" : ""}`
+                      : hit.data.archivedAt
+                        ? "已归档便笺"
+                        : "便笺"}
+                  </small>
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+            );
+          })}
         </div>
         <div className="search-keys">
+          <span role="status">{hits.length > 0 && `显示 ${hits.length} 项`}</span>
           <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
           <span><kbd>Enter</kbd> 打开</span>
           <span><kbd>Esc</kbd> 关闭</span>
