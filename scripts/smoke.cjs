@@ -494,6 +494,8 @@ async function testWorkspaceUpgrade() {
   await page.keyboard.press('ArrowUp');
   assert.equal(await searchInput.evaluate(element => document.activeElement === element), true);
   await searchInput.fill('检查投影设备');
+  assert.equal(await matches.first().locator('.search-step mark').textContent(), '检查投影设备');
+  assert.equal(await matches.first().locator('strong').textContent(), '核对会议室预约');
   await searchInput.press('Enter');
   assert.equal(await page.getByTestId('task-title-input').inputValue(), '核对会议室预约');
   await page.getByRole('button', { name: '取消', exact: true }).click();
