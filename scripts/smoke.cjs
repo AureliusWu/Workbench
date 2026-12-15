@@ -385,6 +385,12 @@ async function testWorkspaceUpgrade() {
   assert.equal(await hasStrike(taskButton.locator('.wb-week-task-title')), true);
   assert.equal(await hasStrike(taskItem.locator('.task-title')), true);
 
+  await quick.fill('明天09:30会议');
+  await quick.press('Enter');
+  const meeting = await waitFor(async () => (await loadState()).tasks.find(task =>
+    task.title === '会议' && task.date === tomorrowKey && task.time === '09:30' && task.reminder),
+    'numeric meeting reminder persisted');
+
   await quick.fill('下周找时间打电话');
   await quick.press('Enter');
   assert.match(await page.locator('#quick-task-feedback').textContent(), /明确|具体/);
@@ -462,6 +468,7 @@ async function testWorkspaceUpgrade() {
   note = page.getByTestId('note-card').filter({ hasText: noteTitle });
   const restarted = await loadState();
   assert.equal(restarted.tasks.find(task => task.id === 'legacy-history').done, true);
+  assert.deepEqual(restarted.tasks.find(task => task.id === meeting.id), meeting);
   assert.equal(restarted.reviews[historicalWeek], historicalReview);
   assert.equal(restarted.reviews[currentWeek], '当前周新复盘');
   await openView('灵感便签');

@@ -58,9 +58,12 @@ export function parseQuickTask(input:string,todayKey:string):QuickTaskResult {
   if(dates.length>1)throw new Error('识别到多个日期，请每次只添加一件事，并保留一个明确日期。');
   if(/下下周|下周|本周|这周|周末|月底|月末|下个月|下月|过几天/.test(mask()))throw new Error('日期还不够明确，请写到具体一天，例如“下周一”或“12月5日”。');
 
-  // A 1:1 conversation or a score is task content, not a one-minute clock time.
-  const ratios=mask().matchAll(/\d{1,3}\s*:\s*\d{1,3}(?=\s*(?:沟通|会议|面谈|辅导|比例|比赛|比分|访谈))/g);
-  for(const ratio of ratios)for(let i=ratio.index!;i<ratio.index!+ratio[0].length;i++)chars[i]=' ';
+  // Do not hide 09:30会议 from the clock validator. Keep 1:1沟通 and explicit scores/ratios as title text.
+  const ratios=mask().matchAll(/(?<!\d)\d{1,3}\s*:\s*\d{1,3}(?=\s*(沟通|会议|面谈|辅导|比例|比赛|比分|访谈))/g);
+  for(const ratio of ratios){
+    if(/^\d{1,2}:\d{2}$/.test(ratio[0]) && !['比例','比分'].includes(ratio[1]))continue;
+    for(let i=ratio.index!;i<ratio.index!+ratio[0].length;i++)chars[i]=' ';
+  }
   const number='(?:\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})';
   const timePattern=new RegExp(`(?<![\\d零〇一二两三四五六七八九十])(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚间)?\\s*(${number})(?::(\\d{1,2})(?!\\d)|(?:点|时)(?:钟)?(半|一刻|三刻|${number}分?)?)(?![\\d零〇一二两三四五六七八九十])`,'g');
   let match:RegExpExecArray|null;const timeSource=mask();
