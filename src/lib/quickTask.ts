@@ -61,7 +61,11 @@ export function parseQuickTask(input:string,todayKey:string):QuickTaskResult {
   // Do not hide 09:30会议 from the clock validator. Keep 1:1沟通 and explicit scores/ratios as title text.
   const ratios=mask().matchAll(/(?<!\d)\d{1,3}\s*:\s*\d{1,3}(?=\s*(沟通|会议|面谈|辅导|比例|比赛|比分|访谈))/g);
   for(const ratio of ratios){
-    if(/^\d{1,2}:\d{2}$/.test(ratio[0]) && !['比例','比分'].includes(ratio[1]))continue;
+    // A reviewed score in “复盘1:10比赛录像” is not a second appointment.
+    // Keep “明天09:30比赛” and other unqualified clock times as reminders.
+    const replayScore=ratio[1]==='比赛' && /复盘\s*$/.test(original.slice(0,ratio.index))
+      && /^\s*比赛(?:录像|回放)/.test(original.slice(ratio.index!+ratio[0].length));
+    if(/^\d{1,2}:\d{2}$/.test(ratio[0]) && !['比例','比分'].includes(ratio[1]) && !replayScore)continue;
     for(let i=ratio.index!;i<ratio.index!+ratio[0].length;i++)chars[i]=' ';
   }
   const number='(?:\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})';
