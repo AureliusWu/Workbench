@@ -84,6 +84,20 @@ describe('Chinese quick task parsing',()=>{
   expect(()=>parseQuickTask('明年2月29日交材料','2026-12-31')).toThrow('2027年2月29日');
   expect(parseQuickTask('下周一交周报','2026-12-31').date).toBe('2027-01-04');
  });
+ it('retains explicit two-digit clock minutes before meeting titles without swallowing ratios',()=>{
+  expect(parseQuickTask('明天09:30会议',today)).toEqual({title:'会议',date:'2026-11-25',time:'09:30',reminder:true});
+  expect(parseQuickTask('明天下午3：30沟通预算',today)).toEqual({title:'沟通预算',date:'2026-11-25',time:'15:30',reminder:true});
+  expect(parseQuickTask('明天15:00 1:1面谈',today)).toEqual({title:'1:1面谈',date:'2026-11-25',time:'15:00',reminder:true});
+  expect(parseQuickTask('今天整理2:10比分',today)).toEqual({title:'整理2:10比分',date:today,time:'',reminder:false});
+  expect(parseQuickTask('复盘1:10比赛录像',today).title).toBe('复盘1:10比赛录像');
+  expect(parseQuickTask('明天09:30复盘1:10比赛录像',today)).toEqual({title:'复盘1:10比赛录像',date:'2026-11-25',time:'09:30',reminder:true});
+  expect(parseQuickTask('今天复盘 2：10 比赛回放',today)).toEqual({title:'复盘 2:10 比赛回放',date:today,time:'',reminder:false});
+  expect(parseQuickTask('明天09:30比赛录像',today)).toMatchObject({title:'比赛录像',time:'09:30',reminder:true});
+  expect(parseQuickTask('整理1:20比例',today).title).toBe('整理1:20比例');
+  expect(()=>parseQuickTask('25:00会议',today)).toThrow('时间无效');
+  expect(()=>parseQuickTask('明天10:00会议或14:00访谈',today)).toThrow('多个时间');
+  expect(()=>parseQuickTask('09:30会议',today)).toThrow('没有明确日期');
+ });
  it('keeps ordinary title prefixes and administrative names intact',()=>{
   expect(parseQuickTask('今天在家办公',today)).toMatchObject({title:'在家办公',date:today,time:''});
   expect(parseQuickTask('在家办公',today).title).toBe('在家办公');
