@@ -23,6 +23,22 @@ describe('Chinese quick task parsing',()=>{
   expect(parseQuickTask('下个月5号缴费','2026-12-31').date).toBe('2027-01-05');
   expect(parseQuickTask('2028年2月29日 09:00 开会',today).date).toBe('2028-02-29');
  });
+ it('keeps clock-shaped appointments even immediately before meeting labels',()=>{
+  for(const label of ['会议','沟通','面谈','辅导','比赛','访谈']){
+   expect(parseQuickTask('明天09:30'+label,today)).toEqual({title:label,date:'2026-11-25',time:'09:30',reminder:true});
+  }
+  expect(parseQuickTask('今天下午3：05 会议',today)).toEqual({title:'会议',date:today,time:'15:05',reminder:true});
+  expect(parseQuickTask('明天09:30 1:1沟通',today)).toMatchObject({title:'1:1沟通',time:'09:30',reminder:true});
+ });
+ it('keeps ratios and scores in titles without silently discarding invalid appointment times',()=>{
+  for(const title of ['1:1会议','2 : 1 比赛','16:10比例','11:10比分','102:93比赛']){
+   expect(parseQuickTask('明天'+title,today)).toEqual({title,date:'2026-11-25',time:'',reminder:false});
+  }
+  expect(()=>parseQuickTask('09:30会议',today)).toThrow('没有明确日期');
+  expect(()=>parseQuickTask('明天24:00会议',today)).toThrow('时间无效');
+  expect(()=>parseQuickTask('明天9:75面谈',today)).toThrow('时间无效');
+  expect(()=>parseQuickTask('明天9:30会议 10:30面谈',today)).toThrow('多个时间');
+ });
  it('validates actual dates and flags past dates instead of silently changing the year',()=>{
   expect(()=>parseQuickTask('2027年2月29日开会',today)).toThrow('不存在');
   expect(()=>parseQuickTask('2月30号开会',today)).toThrow('不存在');
